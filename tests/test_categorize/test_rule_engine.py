@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -97,7 +99,7 @@ def test_engine_rejects_bad_threshold() -> None:
     ],
 )
 def test_engine_covers_majority_of_sample_data(
-    sample_data_dir,
+    sample_data_dir: Path,
     isolated_config: CashPulseConfig,
     engine: RuleEngine,
     filename: str,
@@ -115,7 +117,7 @@ def test_engine_covers_majority_of_sample_data(
 
 
 def test_engine_returns_taxonomy_valid_labels(
-    sample_data_dir,
+    sample_data_dir: Path,
     isolated_config: CashPulseConfig,
     engine: RuleEngine,
 ) -> None:

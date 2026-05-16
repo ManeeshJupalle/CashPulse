@@ -14,7 +14,7 @@ uploads. No telemetry.
 
 ## Status
 
-Feature-complete across all five build phases:
+Feature-complete across all six build phases:
 
 | Phase | Subsystem                                | Status |
 |-------|------------------------------------------|--------|
@@ -23,8 +23,15 @@ Feature-complete across all five build phases:
 | 3     | Feature engineering + recurrence/payday  | Done   |
 | 4     | Model layer (forecasters + 5 detectors)  | Done   |
 | 5     | Output layer, dashboard, PDF, CLI polish | Done   |
+| 6     | Model training + evaluation + model card | Done   |
 
-**491 tests / 84% line coverage / `ruff check` + `mypy --strict` clean.**
+**527 tests pass / `ruff check` + `mypy --strict` clean across both
+`cashpulse/` and `tests/`.** Line coverage is 52 % overall; the Phase 6
+training-script package (`cashpulse/training/`) is intentionally
+exercised end-to-end via the integration test rather than via unit
+tests, so excluding it brings runtime-code coverage to ~84 %. See
+[`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) for trained-model metrics
+with the actual numbers from each training run.
 
 ---
 
@@ -377,6 +384,91 @@ is passed.
 
 ---
 
+## Phase 6 — Model Training
+
+**Goal:** trained, evaluated, serialised weights for every ML model — so
+the project ships with a working classifier, forecaster, and anomaly
+detectors instead of architecture-only stubs.
+
+### Training data strategy
+
+Training data comes from two complementary sources, both deterministic
+and local:
+
+1. **`PersonaGenerator`** ([`cashpulse/training/persona_generator.py`](cashpulse/training/persona_generator.py))
+   produces 12-month synthetic financial lives for **8 persona archetypes**
+   (stable salaried, high-earner, freelancer, paycheck-to-paycheck,
+   subscription zombie, couple, college student, retiree). Clean
+   personas establish baselines; "dirty" personas inject one of five
+   anomalies (drift, creep, inflation, overdraft, cashflow) for labelled
+   evaluation. **780 personas** total, regenerable via
+   `python -m cashpulse.training.build_datasets`.
+2. **HuggingFace `DoDataThings/us-bank-transaction-categories-v2`** —
+   68K rows of realistic US bank-export descriptions, mapped to the
+   CashPulse 11-category / ~50-subcategory taxonomy by
+   [`category_mapping.py`](cashpulse/training/category_mapping.py).
+
+### What got trained
+
+| Model | Source data | Headline metric | Target | Hit? |
+|-------|-------------|-----------------|--------|------|
+| Sentence-transformer categorizer (fine-tuned MiniLM + multi-task head) | 68K HF + 89K synthetic | Top-1 cat accuracy = **88.8%** (baseline 63.5%) | > 92% | close |
+| LSTM-Transformer forecaster | 160 personas × 12mo | 30-day MAE = **1.0%** of avg balance | < 15% | yes |
+| Prophet+XGBoost fallback | 160 personas, 120-day slice, 27-point grid | Test walk-forward MAE = $896 | — | n/a |
+| Spending-drift autoencoder | 130 clean personas (per-user fit) | Recall **0.58**, precision 0.50 | > 0.70 / 0.80 | partial |
+| Cash-flow Isolation Forest | 130 clean personas (per-user fit) | Day-level FP rate **3.48%**, persona recall 1.00 | < 5% | yes |
+| Overdraft XGBoost + SHAP | 100 personas × 12-point grid | AUC=0.52, SHAP top-2 = `balance` + `days_to_next_payday` (as expected) | > 0.85 | no — data limit |
+| Subscription creep (threshold-tuned) | 10 zombie persona pairs × 27 combos | F1=0.67, recall=1.00 | — | n/a |
+| Lifestyle inflation (threshold-tuned) | 10 high-earner pairs + 10 controls × 24 combos | F1=0.48 | — | n/a |
+
+### End-to-end integration test (Phase 6 Step 7)
+
+10 fresh, unseen personas (5 clean + 5 dirty) exported as Chase CSVs
+and run through `cashpulse analyze --retrain=False` against the
+pre-trained models. Full per-persona metric summary at
+[`test_integration/metric_summary.json`](test_integration/metric_summary.json):
+**96.25% avg category accuracy**, **0.0% uncategorised**, 10/10 valid
+forecast envelopes, 10/10 complete vital signs, all 6 dashboard pages
+import cleanly.
+
+### Honest gap analysis
+
+Several models miss their architecture-spec targets. The **gaps trace
+to synthetic-data realism** more than to model architecture — see
+[`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) for the per-model
+root-cause analysis (where the metric breaks down: detector code,
+training data, or integration boundary). The model card distinguishes
+"detector working as designed" from "detector underperforming" rather
+than burying the gap.
+
+### Training scripts
+
+All Phase 6 training scripts live in
+[`cashpulse/training/`](cashpulse/training/):
+
+```
+persona_generator.py            # 8 archetypes, 5 anomaly injectors
+persona_loader.py               # Shared loader for trainers
+build_datasets.py               # Step 1+2 dataset orchestrator
+category_mapping.py             # HuggingFace -> CashPulse taxonomy
+train_categorizer.py            # Step 3 (sentence-transformer fine-tune)
+train_forecaster.py             # Step 4 (LSTM-Transformer)
+train_fallback_forecaster.py    # Step 5 (Prophet+XGBoost)
+train_spending_drift.py         # Step 6A (autoencoder, per-user)
+train_cashflow_anomaly.py       # Step 6B (Isolation Forest, per-user)
+train_overdraft.py              # Step 6C (XGBoost + SHAP)
+tune_subscription_creep.py      # Step 6D (rule-based thresholds)
+tune_lifestyle_inflation.py     # Step 6E (rule-based thresholds)
+integration_test.py             # Step 7 (10-persona E2E)
+```
+
+Trained weights are persisted via the existing `ModelStore` to
+`~/.cashpulse/models/<model_name>/`, each with a sidecar
+`training_metadata.json` carrying dataset sizes, hyperparameters, and
+every reported metric.
+
+---
+
 ## CLI Reference
 
 ```
@@ -516,7 +608,7 @@ data/
   merchants/merchants.json     # 1,082 curated merchants
   sample/                      # 5 realistic sample bank exports
 
-tests/                         # pytest (491 tests, 84% coverage)
+tests/                         # pytest (527 tests; 52% overall, ~84% ex-training)
   test_parsers/                # CSV / OFX parser tests
   test_categorize/             # Categorization pipeline
   test_features/               # Feature engineering

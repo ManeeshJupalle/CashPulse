@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -36,7 +37,7 @@ class _StubParser(BankParser):
         self,
         df: pd.DataFrame,
         *,
-        source_file: str,
+        source_file: str | Path,
         account_id: str | None = None,
     ) -> pd.DataFrame:
         return pd.DataFrame(
@@ -60,7 +61,7 @@ class _RaisingParser(BankParser):
         self,
         df: pd.DataFrame,
         *,
-        source_file: str,
+        source_file: str | Path,
         account_id: str | None = None,
     ) -> pd.DataFrame:
         raise AssertionError("should not be called")
@@ -124,7 +125,7 @@ def test_unified_transaction_rejects_extra_fields() -> None:
             amount=-1.0,
             account_id="x",
             source_file="x",
-            mystery_field="boom",
+            mystery_field="boom",  # type: ignore[call-arg]
         )
 
 

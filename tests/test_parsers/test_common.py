@@ -40,7 +40,7 @@ from cashpulse.ingest.csv_reader import read_csv_with_fallback
     ],
 )
 def test_parse_amount_handles_bank_quirks(raw: object, expected: float) -> None:
-    assert parse_amount(raw) == pytest.approx(expected)
+    assert parse_amount(raw) == pytest.approx(expected)  # type: ignore[arg-type]
 
 
 def test_parse_amount_raises_on_garbage() -> None:

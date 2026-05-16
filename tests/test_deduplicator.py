@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -16,7 +18,7 @@ def _make_df(rows: list[dict[str, object]]) -> pd.DataFrame:
 
 
 @pytest.fixture
-def config(tmp_path) -> CashPulseConfig:
+def config(tmp_path: Path) -> CashPulseConfig:
     return CashPulseConfig(
         data_dir=tmp_path,
         dedup_date_window_days=1,

@@ -143,6 +143,8 @@ def test_cli_train_command(populated_db: CashPulseConfig, tmp_path: Path) -> Non
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
     assert "train summary" in proc.stdout.lower()
@@ -172,6 +174,8 @@ def test_cli_predict_command(populated_db: CashPulseConfig, tmp_path: Path) -> N
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
     assert "predict summary" in proc.stdout.lower()

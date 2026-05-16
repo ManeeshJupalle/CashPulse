@@ -29,7 +29,7 @@ def test_exception_hierarchy() -> None:
     for sub in (ParseError, SchemaError, ModelError, ConfigError):
         assert issubclass(sub, CashPulseError)
     # Subclasses are distinct
-    assert ParseError is not SchemaError
+    assert ParseError is not SchemaError  # type: ignore[comparison-overlap]
 
 
 def test_config_defaults(tmp_path: Path) -> None:
@@ -42,7 +42,7 @@ def test_config_defaults(tmp_path: Path) -> None:
 
 def test_config_rejects_unknown_field(tmp_path: Path) -> None:
     with pytest.raises(Exception):  # noqa: B017 — Pydantic's ValidationError
-        CashPulseConfig(data_dir=tmp_path, unknown_field=True)
+        CashPulseConfig(data_dir=tmp_path, unknown_field=True)  # type: ignore[call-arg]
 
 
 def test_config_log_level_normalised(tmp_path: Path) -> None:

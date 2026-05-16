@@ -102,6 +102,7 @@ def test_run_scan_against_sample_directory(
     assert not result.files_failed
     assert len(result.transactions) > 200
     # Database now has rows
+    assert isolated_config.database_path is not None
     store = TransactionStore(isolated_config.database_path)
     assert store.count() == result.rows_inserted
     assert store.count() == len(result.transactions)
@@ -114,6 +115,7 @@ def test_run_scan_idempotent(
     second = run_scan(input_path=sample_data_dir, config=isolated_config)
     # Second run shouldn't introduce new rows (SQL UNIQUE constraint catches them).
     assert second.rows_inserted == 0
+    assert isolated_config.database_path is not None
     store = TransactionStore(isolated_config.database_path)
     assert store.count() == first.rows_inserted
 
@@ -205,6 +207,8 @@ def test_cli_subprocess_smoke(sample_data_dir: Path, tmp_path: Path) -> None:
             str(sample_data_dir),
         ],
         capture_output=True,
+        encoding="utf-8",
+        errors="replace",
         text=True,
         check=False,
     )

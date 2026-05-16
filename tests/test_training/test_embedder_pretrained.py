@@ -76,7 +76,7 @@ def test_load_pretrained_rejects_label_count_mismatch(tmp_path: Path) -> None:
 
     real_import_fn = embedder_module.TransactionEmbedder.load_pretrained
 
-    def fake_load(*args, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_load(*args: object, **kwargs: object) -> object:
         import importlib
 
         sentence_module = importlib.import_module("sentence_transformers")
@@ -86,11 +86,11 @@ def test_load_pretrained_rejects_label_count_mismatch(tmp_path: Path) -> None:
             {"__new__": lambda cls, _path: _StubEncoder()},
         )
         original = sentence_module.SentenceTransformer
-        sentence_module.SentenceTransformer = monkey  # type: ignore[assignment]
+        sentence_module.SentenceTransformer = monkey  # type: ignore[attr-defined,misc]
         try:
-            return real_import_fn(*args, **kwargs)
+            return real_import_fn(*args, **kwargs)  # type: ignore[arg-type]
         finally:
-            sentence_module.SentenceTransformer = original  # type: ignore[assignment]
+            sentence_module.SentenceTransformer = original  # type: ignore[attr-defined,misc]
 
     with pytest.raises(ModelError, match="does not match"):
         fake_load(bundle)
@@ -107,16 +107,16 @@ def test_load_pretrained_round_trip(tmp_path: Path) -> None:
     captured: dict[str, object] = {}
 
     class _LoadedStub(_StubEncoder):
-        def __init__(self, model_path: str) -> None:  # type: ignore[no-untyped-def]
+        def __init__(self, model_path: str) -> None:
             super().__init__(dim=16)
             captured["model_path"] = model_path
 
     original_cls = st_module.SentenceTransformer
-    st_module.SentenceTransformer = _LoadedStub  # type: ignore[assignment]
+    st_module.SentenceTransformer = _LoadedStub  # type: ignore[misc]
     try:
         embedder = TransactionEmbedder.load_pretrained(bundle, normalizer=normalizer)
     finally:
-        st_module.SentenceTransformer = original_cls  # type: ignore[assignment]
+        st_module.SentenceTransformer = original_cls  # type: ignore[misc]
 
     assert embedder.is_fit
     # Loaded centroids match the file.
@@ -131,4 +131,6 @@ def test_load_pretrained_round_trip(tmp_path: Path) -> None:
         CategoryLabel("Income", "Salary/Wages"),
     }
     assert 0.0 <= result.confidence <= 1.0
-    assert captured["model_path"].endswith("encoder")
+    model_path_value = captured["model_path"]
+    assert isinstance(model_path_value, str)
+    assert model_path_value.endswith("encoder")

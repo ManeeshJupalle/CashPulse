@@ -205,6 +205,8 @@ def test_cli_featurize_subprocess(
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     # Categorize via library (faster than CLI which loads ML model).
     cfg = CashPulseConfig(data_dir=tmp_path / "home")
@@ -225,5 +227,7 @@ def test_cli_featurize_subprocess(
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout

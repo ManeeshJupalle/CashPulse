@@ -206,6 +206,8 @@ def test_cli_categorize_subprocess_end_to_end(
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     # Categorize
     proc = subprocess.run(
@@ -220,6 +222,8 @@ def test_cli_categorize_subprocess_end_to_end(
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
 

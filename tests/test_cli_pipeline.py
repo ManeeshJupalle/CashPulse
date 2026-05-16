@@ -48,6 +48,8 @@ def test_cli_analyze_runs_pipeline(
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
     assert "Vital Signs" in proc.stdout or "vital signs" in proc.stdout.lower()
@@ -74,6 +76,8 @@ def test_cli_report_terminal(
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
 
@@ -102,6 +106,8 @@ def test_cli_report_pdf(
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
     assert out_pdf.exists()

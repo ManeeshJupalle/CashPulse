@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 from datetime import date, timedelta
+from pathlib import Path
 
 import pandas as pd
 from hypothesis import given, settings
@@ -117,7 +118,7 @@ def test_chase_checking_round_trip(rows: list[dict[str, object]]) -> None:
     assert len(out) == len(rows)
     # The signs survive normalisation.
     for original, normalized in zip(rows, out.itertuples(index=False), strict=True):
-        expected = float(original["Amount"])
+        expected = float(original["Amount"])  # type: ignore[arg-type]
         assert normalized.amount == expected
 
 
@@ -158,7 +159,7 @@ def test_unified_transaction_accepts_diverse_inputs(
 
 
 def test_parsers_never_claim_unrelated_csv(
-    sample_data_dir, isolated_config: CashPulseConfig
+    sample_data_dir: Path, isolated_config: CashPulseConfig
 ) -> None:
     """For each sample file, only its intended parser should accept it."""
     expected = {

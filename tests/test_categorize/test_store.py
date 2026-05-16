@@ -75,7 +75,9 @@ def test_fetch_categorized_left_joins_when_empty(
 # ---------------------------------------------------------------------------
 
 
-def _stub_result(label: CategoryLabel, *, source=ClassificationSource.RULE) -> ClassificationResult:
+def _stub_result(
+    label: CategoryLabel, *, source: ClassificationSource = ClassificationSource.RULE
+) -> ClassificationResult:
     return ClassificationResult(
         label=label,
         confidence=0.95,

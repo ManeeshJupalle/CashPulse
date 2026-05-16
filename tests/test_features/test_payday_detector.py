@@ -35,7 +35,7 @@ def test_detects_biweekly_payroll() -> None:
     assert patterns[0].average_amount == pytest.approx(2800.0)
     assert patterns[0].median_interval_days == pytest.approx(14.0)
     # Next payday should be exactly 14 days after the last one.
-    last = rows[-1]["date"].date()
+    last = rows[-1]["date"].date()  # type: ignore[attr-defined]
     assert patterns[0].next_payday == last + timedelta(days=14)
 
 
