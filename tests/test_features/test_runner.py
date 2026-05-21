@@ -16,7 +16,7 @@ from cashpulse.exceptions import CashPulseError
 from cashpulse.features.feature_store import FeatureStore
 from cashpulse.features.runner import run_featurize
 from cashpulse.ingest.scan import run_scan
-from tests.test_categorize.test_runner import _build_stub_classifier
+from tests.helpers import build_stub_classifier as _build_stub_classifier
 
 
 @pytest.fixture

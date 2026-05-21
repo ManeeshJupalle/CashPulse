@@ -29,7 +29,7 @@ from cashpulse.features.runner import run_featurize
 from cashpulse.ingest.scan import run_scan
 from cashpulse.models.runner import run_train
 from cashpulse.output.vital_signs import VitalSigns
-from tests.test_categorize.test_runner import _build_stub_classifier
+from tests.helpers import build_stub_classifier as _build_stub_classifier
 
 
 def _populated_data(

@@ -60,6 +60,10 @@ class CategorizationStore:
 
     def fetch_categorized(self) -> pd.DataFrame:
         """Return transactions joined with their stored categorisation."""
+        return self.fetch_categorized_with_features()
+
+    def fetch_categorized_with_features(self) -> pd.DataFrame:
+        """Return categorised transactions plus Phase 3 feature flags."""
         with self._connect() as conn:
             df = pd.read_sql_query(
                 """
@@ -77,10 +81,13 @@ class CategorizationStore:
                     c.confidence    AS confidence,
                     c.source        AS classifier_source,
                     c.normalized_merchant AS normalized_merchant,
-                    c.needs_review  AS needs_review
+                    c.needs_review  AS needs_review,
+                    tf.is_recurring AS is_recurring
                 FROM transactions t
                 LEFT JOIN transaction_categories c
                   ON c.transaction_id = t.id
+                LEFT JOIN transaction_features tf
+                  ON tf.transaction_id = t.id
                 ORDER BY t.date ASC, t.id ASC
                 """,
                 conn,
@@ -89,6 +96,8 @@ class CategorizationStore:
             df["date"] = pd.to_datetime(df["date"])
             if "needs_review" in df.columns:
                 df["needs_review"] = df["needs_review"].fillna(0).astype(bool)
+            if "is_recurring" in df.columns:
+                df["is_recurring"] = df["is_recurring"].fillna(0).astype(bool)
         return df
 
     def count_categorized(self) -> int:

@@ -99,12 +99,8 @@ def run_featurize(
         payday_patterns=payday_patterns,
         recurring_charges=recurring_charges,
     ).featurize(df)
-    txn_features = txn_features.rename(columns={"transaction_id": "_transaction_id"})
-    # The runner needs the FK back; the categorized view exposes it as
-    # ``transaction_id``. Re-attach for the store.
-    txn_features.insert(0, "transaction_id", df["transaction_id"].to_numpy())
-    if "_transaction_id" in txn_features.columns:
-        txn_features = txn_features.drop(columns=["_transaction_id"])
+    if "transaction_id" not in txn_features.columns:
+        txn_features.insert(0, "transaction_id", df["transaction_id"].to_numpy())
 
     # Rolling daily features. The featurizer wants is_recurring + category
     # available so subscription burden and category shares populate.
@@ -192,7 +188,10 @@ def _render_summary(console: Console, result: FeaturizeResult) -> None:
                 f"{p.confidence:.0%}",
                 p.next_payday.isoformat() if p.next_payday else "—",
             )
-        if pay_table.row_count:
+        if result.payday_patterns and any(
+            p.pattern.value != "irregular" or p.confidence > 0
+            for p in result.payday_patterns
+        ):
             console.print(pay_table)
 
 

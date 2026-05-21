@@ -237,6 +237,33 @@ def test_detects_zombie_subscription() -> None:
     assert len(zombie_alerts) == 1
 
 
+def test_zombie_own_subscription_charges_do_not_count_as_usage() -> None:
+    """Recurring charge rows must not suppress the zombie alert."""
+    gym = _charge(
+        merchant="CRUNCH FITNESS",
+        history=[(date(2026, m, 5), -29.99) for m in range(1, 4)],
+        category="Health",
+        subcategory="Fitness",
+        account_id="chase",
+    )
+    transactions = pd.DataFrame(
+        [
+            {
+                "date": pd.Timestamp(date(2026, m, 5)),
+                "description": "CHECKCARD 0401 CRUNCH FITNESS AUSTIN TX",
+                "amount": -29.99,
+                "account_id": "chase",
+                "subcategory": "Fitness",
+            }
+            for m in range(1, 4)
+        ]
+    )
+    alerts = SubscriptionCreepDetector(zombie_lookback_days=90).detect(
+        [gym], transactions=transactions, as_of=date(2026, 4, 1)
+    )
+    assert any(a.kind == SubscriptionAlertKind.ZOMBIE for a in alerts)
+
+
 def test_zombie_skipped_when_usage_present() -> None:
     gym = _charge(
         merchant="CRUNCH FITNESS",

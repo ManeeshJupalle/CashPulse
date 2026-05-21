@@ -285,7 +285,9 @@ def run_predict(
     # Cash flow anomaly.
     if store.exists(CashFlowAnomalyDetector):
         cf = store.load(CashFlowAnomalyDetector)
-        result.cashflow_anomalies = cf.detect(transactions)
+        result.cashflow_anomalies = cf.detect(
+            transactions, as_of=as_of, lookback_days=90
+        )
     else:
         result.skipped.append((CashFlowAnomalyDetector.name, "Not trained"))
 

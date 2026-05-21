@@ -30,7 +30,7 @@ def test_run_analyze_with_input_path(
     from cashpulse.categorize.runner import run_categorize
     from cashpulse.features.runner import run_featurize
     from cashpulse.ingest.scan import run_scan
-    from tests.test_categorize.test_runner import _build_stub_classifier
+    from tests.helpers import build_stub_classifier as _build_stub_classifier
 
     # We pre-populate the DB so the categorize/featurize stages are cheap;
     # run_analyze still calls them but they're idempotent.

@@ -134,6 +134,17 @@ def test_detect_only_anomalies_filter() -> None:
     assert all(a.is_anomaly for a in only)
 
 
+def test_detect_respects_as_of_lookback_window() -> None:
+    df = _build_normal_history(120)
+    detector = CashFlowAnomalyDetector(contamination=0.05).fit(df)
+    as_of = pd.Timestamp(df["date"].max()).date()
+    recent = detector.detect(df, as_of=as_of, lookback_days=30)
+    all_anoms = detector.detect(df, as_of=as_of, lookback_days=365)
+    assert len(recent) <= len(all_anoms)
+    if recent:
+        assert min(a.date for a in recent) >= as_of - timedelta(days=30)
+
+
 def test_anomalies_sorted_by_score() -> None:
     df = _build_normal_history(60)
     detector = CashFlowAnomalyDetector(contamination=0.1).fit(df)

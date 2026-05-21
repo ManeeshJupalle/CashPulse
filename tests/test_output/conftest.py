@@ -22,7 +22,7 @@ from cashpulse.models.anomaly.subscription_creep import (
 )
 from cashpulse.models.forecaster.prophet_xgb import ForecastResult
 from cashpulse.models.runner import PredictResult
-from tests.test_categorize.test_runner import _build_stub_classifier
+from tests.helpers import build_stub_classifier as _build_stub_classifier
 
 
 @pytest.fixture

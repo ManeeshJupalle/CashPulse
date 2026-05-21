@@ -272,6 +272,56 @@ def test_transfer_pair_outside_window_not_linked(config: CashPulseConfig) -> Non
     assert report.num_transfer_pairs == 0
 
 
+def test_one_sided_transfer_hint_not_linked(config: CashPulseConfig) -> None:
+    """VENMO on one side only must not pair with an unrelated opposite amount."""
+    df = _make_df(
+        [
+            {
+                "date": "2026-03-15",
+                "description": "VENMO FROM ALICE",
+                "amount": 50.00,
+                "account_id": "chase-checking",
+                "source_file": "a.csv",
+            },
+            {
+                "date": "2026-03-15",
+                "description": "WHOLE FOODS MARKET",
+                "amount": -50.00,
+                "account_id": "chase-savings",
+                "source_file": "b.csv",
+            },
+        ]
+    )
+    report = Deduplicator(config).deduplicate(df)
+    assert report.num_transfer_pairs == 0
+
+
+def test_opposite_amounts_without_transfer_hint_not_linked(
+    config: CashPulseConfig,
+) -> None:
+    """Unrelated same-day payments should not be treated as transfers."""
+    df = _make_df(
+        [
+            {
+                "date": "2026-03-15",
+                "description": "WHOLE FOODS MARKET",
+                "amount": -500.00,
+                "account_id": "chase-checking",
+                "source_file": "a.csv",
+            },
+            {
+                "date": "2026-03-15",
+                "description": "HOME DEPOT",
+                "amount": 500.00,
+                "account_id": "chase-savings",
+                "source_file": "b.csv",
+            },
+        ]
+    )
+    report = Deduplicator(config).deduplicate(df)
+    assert report.num_transfer_pairs == 0
+
+
 def test_same_account_opposite_signs_not_a_transfer(
     config: CashPulseConfig,
 ) -> None:
@@ -370,8 +420,9 @@ def test_removed_rows_carry_kept_index(config: CashPulseConfig) -> None:
     )
     report = Deduplicator(config).deduplicate(df)
     assert "kept_index" in report.duplicates_removed.columns
-    # The richer (balance-bearing) row was kept; the bare one was removed.
     removed = report.duplicates_removed.iloc[0]
+    kept = report.transactions.iloc[int(removed["kept_index"])]
+    assert float(kept["balance"]) == 100.0
     assert pd.isna(removed["balance"])
 
 

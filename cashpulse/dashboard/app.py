@@ -77,6 +77,11 @@ def main() -> None:
         _cached_data.clear()
         st.rerun()
 
+    if data.predict_error:
+        st.error(
+            f"Prediction failed: {data.predict_error}. "
+            "Run `cashpulse featurize` and `cashpulse train`, then reload."
+        )
     if data.transactions.empty:
         st.warning(
             "No transactions found. Run `cashpulse scan --input <path>` "
@@ -235,9 +240,10 @@ def _page_forecast(data: DashboardData) -> None:
     col1, col2, col3 = st.columns(3)
     col1.metric("Monthly savings", f"${outcome['monthly_savings']:,.2f}")
     col2.metric("Annual savings", f"${outcome['annual_savings']:,.2f}")
+    burden = outcome["new_burden_ratio"]
     col3.metric(
         "New subscription burden",
-        f"{outcome['new_burden_ratio']:.1%}",
+        f"{burden:.1%}" if burden is not None else "n/a",
     )
 
 

@@ -25,24 +25,7 @@ from cashpulse.cli import main
 from cashpulse.config import CashPulseConfig
 from cashpulse.exceptions import CashPulseError
 from cashpulse.ingest.scan import run_scan
-from tests.test_categorize.test_embedder import StubModel
-
-
-def _build_stub_classifier(db_path: Path) -> TransactionClassifier:
-    """Build a real classifier wired to the stub embedding model (fast)."""
-    normalizer = MerchantNormalizer()
-    merchant_db = MerchantDatabase.load_default()
-    rule_engine = RuleEngine(normalizer=normalizer, merchant_db=merchant_db)
-    embedder = TransactionEmbedder(normalizer=normalizer, model=StubModel())  # type: ignore[arg-type]
-    embedder.fit_from_merchant_db(merchant_db)
-    from cashpulse.categorize.active_learner import ActiveLearner
-
-    return TransactionClassifier(
-        rule_engine=rule_engine,
-        embedder=embedder,
-        active_learner=ActiveLearner(db_path),
-        normalizer=normalizer,
-    )
+from tests.helpers import build_stub_classifier as _build_stub_classifier
 
 
 # ---------------------------------------------------------------------------

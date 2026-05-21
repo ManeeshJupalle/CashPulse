@@ -102,18 +102,24 @@ class MerchantDatabase:
             normalized_key = key.strip().upper()
             if not normalized_key:
                 continue
-            if normalized_key in self._exact and self._exact[normalized_key] is not entry:
-                # Conflicting alias — prefer the later entry but warn. This
-                # almost always indicates a bug in the merchant data, so we
-                # surface it.
-                existing = self._exact[normalized_key].label
-                logger.warning(
-                    "Merchant key %r overwrites existing entry "
-                    "(was %s, now %s)",
-                    normalized_key,
-                    existing,
-                    entry.label,
-                )
+            if normalized_key in self._exact:
+                existing = self._exact[normalized_key]
+                if existing is not entry:
+                    if existing.label != entry.label:
+                        msg = (
+                            f"Merchant key {normalized_key!r} maps to conflicting "
+                            f"labels: {existing.label!r} vs {entry.label!r}"
+                        )
+                        raise MerchantDatabaseError(msg)
+                    logger.warning(
+                        "Merchant key %r already mapped to %s; keeping first "
+                        "entry (%s), ignoring duplicate alias on %s",
+                        normalized_key,
+                        existing.label,
+                        existing.merchant,
+                        entry.merchant,
+                    )
+                continue
             self._exact[normalized_key] = entry
             self._keys.append(normalized_key)
 

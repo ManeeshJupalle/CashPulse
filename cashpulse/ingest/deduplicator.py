@@ -55,6 +55,8 @@ _TRANSFER_HINTS: tuple[str, ...] = (
     "internal mvmt",
     "payment thank you",
     "automatic payment",
+    "card payment",
+    "autopay",
 )
 
 
@@ -81,9 +83,7 @@ def _richness_score(row: pd.Series) -> int:
     if pd.notna(row.get("balance")):
         score += 2
     raw_cat = row.get("raw_category")
-    cat_is_null = raw_cat is None or (
-        isinstance(raw_cat, float) and pd.isna(raw_cat)
-    )
+    cat_is_null = raw_cat is None or pd.isna(raw_cat)
     if not cat_is_null and str(raw_cat).strip():
         score += 1
     return score
@@ -180,11 +180,11 @@ class Deduplicator:
                 if dropped not in keep_indices:
                     continue
                 keep_indices.discard(dropped)
-                removed_record = df.loc[dropped].copy()
+                removed_record = work.loc[dropped].copy()
                 removed_record["kept_index"] = kept
                 removed_rows.append(removed_record)  # type: ignore[arg-type]
 
-        kept_df = df.loc[sorted(keep_indices)].reset_index(drop=True)
+        kept_df = work.loc[sorted(keep_indices)].reset_index(drop=True)
         if removed_rows:
             duplicates_removed = pd.DataFrame(removed_rows).reset_index(drop=True)
         else:
@@ -250,10 +250,8 @@ class Deduplicator:
             if abs((row["date"] - member["date"]).days) > self.date_window_days:
                 continue
             if not row["_norm_desc"] or not member["_norm_desc"]:
-                # Empty descriptions can't be compared meaningfully — only
-                # match if amount-and-date already agreed (they did, since
-                # we're inside the same bucket).
-                return True
+                # Blank descriptions are not similar enough to deduplicate.
+                continue
             sim = fuzz.token_set_ratio(row["_norm_desc"], member["_norm_desc"])
             if sim >= self.similarity_threshold:
                 return True
@@ -305,14 +303,19 @@ class Deduplicator:
         date_a, date_b = a["date"], b["date"]
         if abs((date_a - date_b).days) > self.date_window_days:  # type: ignore[operator]
             return False
-        # A transfer hint in either description converts a candidate into a
-        # confirmed pair. Without one, we still accept the pair — opposing
-        # signs across different accounts at the same date and exact amount
-        # is itself strong evidence.
-        for desc in (a["_norm_desc"], b["_norm_desc"]):
-            if any(hint in desc for hint in _TRANSFER_HINTS):  # type: ignore[operator]
-                return True
-        return True
+        desc_a = str(a["_norm_desc"])
+        desc_b = str(b["_norm_desc"])
+        has_a = any(hint in desc_a for hint in _TRANSFER_HINTS)
+        has_b = any(hint in desc_b for hint in _TRANSFER_HINTS)
+        if has_a and has_b:
+            return True
+        # Without transfer keywords on both sides, require very similar descriptions so
+        # coincidental same-amount payments are not linked.
+        return bool(
+            desc_a
+            and desc_b
+            and fuzz.token_set_ratio(desc_a, desc_b) >= self.similarity_threshold
+        )
 
 
 __all__ = ["DedupReport", "Deduplicator"]

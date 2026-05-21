@@ -15,7 +15,7 @@ from cashpulse.dashboard.state import (
 from cashpulse.features.runner import run_featurize
 from cashpulse.ingest.scan import run_scan
 from cashpulse.models.runner import run_train
-from tests.test_categorize.test_runner import _build_stub_classifier
+from tests.helpers import build_stub_classifier as _build_stub_classifier
 
 
 def test_app_entrypoint_points_to_app_py() -> None:

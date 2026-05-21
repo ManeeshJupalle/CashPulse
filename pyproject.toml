@@ -9,7 +9,7 @@ description = "Privacy-first, local-only personal cash flow forecasting and fina
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "CashPulse Contributors" }]
+authors = [{ name = "Maneesh Jupalle", email = "maneeshreddy28@gmail.com" }]
 keywords = [
     "finance",
     "cash-flow",
@@ -32,7 +32,6 @@ classifiers = [
 dependencies = [
     # Data
     "pandas>=2.2",
-    "polars>=1.0",
     "numpy>=1.26",
     # ML - Categorization
     "sentence-transformers>=3.0",

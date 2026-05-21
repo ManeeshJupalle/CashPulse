@@ -269,8 +269,12 @@ def _delta_cell(delta: object | None) -> str:
 
 
 def _format_runway(days: float | None) -> str:
-    if days is None:
+    import math
+
+    if days is None or not math.isfinite(days):
         return "n/a"
+    if days >= 1000:
+        return ">1000 days"
     return f"{days:.1f} days"
 
 
@@ -285,31 +289,31 @@ def _render_forecast_chart(
     preds = forecast.predictions
     fig, ax = plt.subplots(figsize=(10, 4.5))
 
-    # Plot the forecasted target as a cumulative balance if possible.
+    has_balance_history = (
+        daily is not None
+        and not daily.empty
+        and "balance" in daily.columns
+        and not daily["balance"].dropna().empty
+    )
+    # Plot cumulative balance only when we have a real starting balance.
     if (
         forecast.target_col == "daily_net_cashflow"
-        and daily is not None
-        and not daily.empty
+        and has_balance_history
     ):
-        # Determine the starting balance for cumulative projection.
-        start_balance = 0.0
-        if "balance" in daily.columns:
-            balance_series = daily["balance"].dropna()
-            if not balance_series.empty:
-                start_balance = float(balance_series.iloc[-1])
+        balance_series = daily["balance"].dropna()
+        start_balance = float(balance_series.iloc[-1])
         cum_mean = preds["yhat"].cumsum() + start_balance
         cum_lower = preds["yhat_lower"].cumsum() + start_balance
         cum_upper = preds["yhat_upper"].cumsum() + start_balance
-        if "balance" in daily.columns:
-            history = daily["balance"].dropna().tail(60)
-            if not history.empty:
-                ax.plot(
-                    history.index,
-                    history.to_numpy(),
-                    color="#0A2540",
-                    lw=1.5,
-                    label="History",
-                )
+        history = balance_series.tail(60)
+        if not history.empty:
+            ax.plot(
+                history.index,
+                history.to_numpy(),
+                color="#0A2540",
+                lw=1.5,
+                label="History",
+            )
         ax.plot(preds.index, cum_mean.to_numpy(), color="#1A73E8", lw=2.0, label="Forecast")
         ax.fill_between(
             preds.index,

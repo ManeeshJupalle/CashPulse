@@ -227,11 +227,8 @@ class LSTMTransformerForecaster(CashPulseModel):
         self._target_std: float = 1.0
         self._actual_continuous_cols: tuple[str, ...] = ()
         self._history: pd.DataFrame | None = None
-        # When True (set by fit_personas), :meth:`predict` recomputes
-        # normalisation stats from the caller-supplied history instead of
-        # using the saved per-persona means. Multi-persona training pools
-        # data across many personas, so there is no single set of stats
-        # that applies to inference time.
+        # When True (set by fit_personas), :meth:`predict` normalises using
+        # stats from the lookback window only (matching per-window training).
         self._per_persona_normalize: bool = False
 
     # ------------------------------------------------------------------
@@ -600,10 +597,13 @@ class LSTMTransformerForecaster(CashPulseModel):
         tail_cont = continuous[-self.lookback_days :]
 
         if self._per_persona_normalize:
-            cont_mean = continuous.mean(axis=0)
-            cont_std = continuous.std(axis=0) + 1e-6
-            target_mean = float(target.mean())
-            target_std = float(target.std() + 1e-6)
+            # Match fit_personas: normalise each inference window on its own
+            # lookback slice, not the full history series.
+            tail_target = target[-self.lookback_days :]
+            cont_mean = tail_cont.mean(axis=0)
+            cont_std = tail_cont.std(axis=0) + 1e-6
+            target_mean = float(tail_target.mean())
+            target_std = float(tail_target.std() + 1e-6)
         else:
             cont_mean = self._cont_mean
             cont_std = self._cont_std
@@ -639,7 +639,7 @@ class LSTMTransformerForecaster(CashPulseModel):
         )
         lo = self.quantiles[0]
         hi = self.quantiles[-1]
-        median = self.quantiles[len(self.quantiles) // 2]
+        median = self.quantiles[(len(self.quantiles) - 1) // 2]
         predictions = pd.DataFrame(
             {
                 "yhat": point,

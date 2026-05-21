@@ -32,6 +32,7 @@ from typing import Any, ClassVar
 
 import pandas as pd
 
+from cashpulse.categorize.normalizer import MerchantNormalizer
 from cashpulse.features.recurrence_detector import RecurringCharge
 from cashpulse.models.base import CashPulseModel, ModelLoadError
 
@@ -330,17 +331,22 @@ class SubscriptionCreepDetector(CashPulseModel):
         window_start = as_of - timedelta(days=self.zombie_lookback_days)
         txns = transactions.copy()
         txns["date"] = pd.to_datetime(txns["date"]).dt.date
+        normalizer = MerchantNormalizer()
+        txns["_norm_merchant"] = txns["description"].map(normalizer.normalize)
         recent = txns[(txns["date"] >= window_start) & (txns["date"] <= as_of)]
         out: list[SubscriptionAlert] = []
         for charge in charges:
             if charge.subcategory not in _USAGE_BEARING_SUBCATEGORIES:
                 continue
-            # Count non-recurring transactions in the same subcategory
-            # for the same account.
+            # Re-normalize the cached charge merchant with the same rules as
+            # transaction descriptions so a normalizer change between Phase 2
+            # (recurrence) and Phase 4 (this detector) cannot let the charge's
+            # own payments masquerade as unrelated usage.
+            charge_merchant = normalizer.normalize(charge.merchant)
             usage_signals = recent[
                 (recent["subcategory"] == charge.subcategory)
                 & (recent["account_id"] == charge.account_id)
-                & (recent["description"].str.upper() != charge.merchant.upper())
+                & (recent["_norm_merchant"] != charge_merchant)
             ]
             if len(usage_signals) >= self.zombie_usage_min_transactions:
                 continue

@@ -26,6 +26,7 @@ from cashpulse.categorize.store import CategorizationStore
 from cashpulse.config import CashPulseConfig
 from cashpulse.exceptions import CashPulseError
 from cashpulse.features.feature_store import FeatureStore
+from cashpulse.features.recurrence_detector import RecurringCharge
 from cashpulse.features.runner import run_featurize
 from cashpulse.ingest.scan import run_scan
 from cashpulse.models.runner import (
@@ -124,11 +125,12 @@ def run_analyze(
     predict_result = run_predict(config=config, console=console)
 
     # Compute the vital signs on top of the stored daily features.
-    transactions, daily = _load_supporting_data(config)
+    transactions, daily, recurring = _load_supporting_data(config)
     vs = compute_vital_signs(
         predict_result=predict_result,
         daily=daily,
         transactions=transactions,
+        recurring_charges=recurring,
     )
 
     if console is not None:
@@ -179,7 +181,7 @@ def run_report(
     if fmt == "terminal":
         return analyze.vital_signs, None
 
-    _, daily = _load_supporting_data(config)
+    _, daily, _ = _load_supporting_data(config)
     pdf_path = export_pdf_report(
         vital_signs=analyze.vital_signs,
         forecast=analyze.predict_result.forecast,
@@ -215,18 +217,19 @@ def _models_dir_empty(config: CashPulseConfig) -> bool:
 
 def _load_supporting_data(
     config: CashPulseConfig,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Load categorised transactions + daily features."""
+) -> tuple[pd.DataFrame, pd.DataFrame, list[RecurringCharge]]:
+    """Load categorised transactions, daily features, and recurring charges."""
     db_path = config.database_path
     if db_path is None:
         msg = "Config has no database_path set"
         raise CashPulseError(msg)
     config.ensure_data_dir()
     cat_store = CategorizationStore(db_path)
-    transactions = cat_store.fetch_categorized()
+    transactions = cat_store.fetch_categorized_with_features()
     feature_store = FeatureStore(db_path)
     daily = feature_store.fetch_daily_features()
-    return transactions, daily
+    recurring: list[RecurringCharge] = feature_store.fetch_recurring_charges()
+    return transactions, daily, recurring
 
 
 __all__ = [

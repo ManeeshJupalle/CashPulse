@@ -10,7 +10,7 @@ from cashpulse.categorize.runner import run_categorize
 from cashpulse.config import CashPulseConfig
 from cashpulse.features.runner import run_featurize
 from cashpulse.ingest.scan import run_scan
-from tests.test_categorize.test_runner import _build_stub_classifier
+from tests.helpers import build_stub_classifier as _build_stub_classifier
 
 
 def _write_config_yaml(cfg: CashPulseConfig, tmp_path: Path) -> Path:

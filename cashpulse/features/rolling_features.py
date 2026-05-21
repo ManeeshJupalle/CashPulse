@@ -40,6 +40,7 @@ import numpy as np
 import pandas as pd
 
 from cashpulse.categorize.taxonomy import CATEGORIES
+from cashpulse.features.balance_utils import combined_eod_balance
 
 logger = logging.getLogger(__name__)
 
@@ -175,21 +176,13 @@ class RollingFeaturizer:
             valid = raw[raw["balance"].notna()]
             no_balance_col = valid.empty
         if no_balance_col:
+            daily["balance"] = np.nan
             for window in self.windows:
                 daily[f"rolling_balance_trend_{window}d"] = 0.0
             daily["emergency_runway_days"] = np.nan
             return
 
-        # Take the LAST non-null balance per day (banks emit the post-txn
-        # balance; the chronologically last txn's balance is the EOD value).
-        valid_rows = raw[raw["balance"].notna()].sort_values("date")
-        balances = (
-            valid_rows.groupby(valid_rows["date"].dt.normalize())["balance"]
-            .last()
-            .astype("float64")
-        )
-        balances.index = pd.to_datetime(balances.index)
-        balances = balances.reindex(daily.index).ffill()
+        balances = combined_eod_balance(raw, pd.DatetimeIndex(daily.index))
         daily["balance"] = balances.astype("float64")
 
         for window in self.windows:
@@ -207,7 +200,11 @@ class RollingFeaturizer:
         # Avoid division by ~zero (a long quiet stretch); clamp the runway.
         avg_daily_spend = avg_daily_spend.replace(0.0, np.nan)
         runway = daily["balance"] / avg_daily_spend
-        daily["emergency_runway_days"] = runway.fillna(np.inf).clip(upper=10_000)
+        # Keep NaN for unknown runway; avoid sentinel values that render as
+        # thousands of days in reports.
+        daily["emergency_runway_days"] = runway.where(
+            runway.notna() & np.isfinite(runway), np.nan
+        )
 
     def _add_savings_and_burden(
         self, daily: pd.DataFrame, raw: pd.DataFrame

@@ -15,7 +15,7 @@ from cashpulse.models.anomaly.lifestyle_inflation import LifestyleInflationDetec
 from cashpulse.models.anomaly.subscription_creep import SubscriptionCreepDetector
 from cashpulse.models.runner import run_predict, run_train
 from cashpulse.models.store import ModelStore
-from tests.test_categorize.test_runner import _build_stub_classifier
+from tests.helpers import build_stub_classifier as _build_stub_classifier
 
 # ---------------------------------------------------------------------------
 # Model store

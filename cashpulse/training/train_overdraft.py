@@ -498,7 +498,18 @@ def run_pipeline(cfg: OverdraftPipelineConfig) -> dict[str, Any]:
         learning_rate=best_hp.learning_rate,
         random_state=cfg.seed,
     )
-    predictor._model = final_xgb
+    # Load via the same path as ModelStore.from_dict so inference matches
+    # production deserialization (avoid injecting a live booster directly).
+    import tempfile
+    from pathlib import Path as _Path
+
+    from xgboost import XGBClassifier
+
+    with tempfile.TemporaryDirectory() as tmp:
+        model_path = _Path(tmp) / "xgb.json"
+        final_xgb.save_model(str(model_path))
+        predictor._model = XGBClassifier()
+        predictor._model.load_model(str(model_path))
     predictor._explainer = explainer
     predictor._positive_rate = float(np.mean(y_trainval))
     predictor._mark_fitted()

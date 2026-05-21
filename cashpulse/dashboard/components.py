@@ -150,7 +150,7 @@ def category_spend_table(data: DashboardData) -> pd.DataFrame:
     df = data.transactions.copy()
     df["date"] = pd.to_datetime(df["date"])
     end = df["date"].max()
-    window_start = end - pd.Timedelta(days=30)
+    window_start = end - pd.Timedelta(days=29)
     recent = df[df["date"] >= window_start]
     outflows = recent[recent["amount"] < 0]
     if outflows.empty or "category" not in outflows.columns:
@@ -344,12 +344,12 @@ def scenario_outcome(
         per_day = per_cycle / charge.period_days
         monthly_savings += per_day * 30.0
     annual_savings = monthly_savings * 12.0
-    new_burden = 0.0
+    new_burden: float | None = None
     if data.vital_signs is not None and data.vital_signs.subscription_load_monthly > 0:
         previous_load = data.vital_signs.subscription_load_monthly
         previous_ratio = data.vital_signs.subscription_burden_ratio
-        if previous_load > 0:
-            implied_income = previous_load / previous_ratio if previous_ratio > 0 else 0.0
+        if previous_load > 0 and previous_ratio > 0:
+            implied_income = previous_load / previous_ratio
             if implied_income > 0:
                 new_load = max(0.0, previous_load - monthly_savings)
                 new_burden = new_load / implied_income

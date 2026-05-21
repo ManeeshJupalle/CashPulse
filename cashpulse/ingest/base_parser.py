@@ -27,7 +27,7 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -117,11 +117,11 @@ class UnifiedTransaction(BaseModel):
         if isinstance(value, pd.Timestamp):
             ts = value.to_pydatetime()
             if ts.tzinfo is not None:
-                ts = ts.astimezone(tz=None).replace(tzinfo=None)
+                ts = ts.astimezone(timezone.utc).replace(tzinfo=None)
             return ts
         if isinstance(value, datetime):
             if value.tzinfo is not None:
-                return value.astimezone(tz=None).replace(tzinfo=None)
+                return value.astimezone(timezone.utc).replace(tzinfo=None)
             return value
         return value
 

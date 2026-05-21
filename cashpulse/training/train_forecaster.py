@@ -353,8 +353,8 @@ def walk_forward_one_persona(
         # The validator passes a DataFrame with the last ``horizon`` rows
         # to predict against. We need the *history* leading up to that
         # range — reconstruct by slicing the persona's daily frame.
-        first_test_idx = df.index.get_loc(test_df.index[0])
-        history_idx = int(first_test_idx) if isinstance(first_test_idx, int) else 0
+        first_test_ts = test_df.index[0]
+        history_idx = int(daily.index.searchsorted(first_test_ts, side="left"))
         history = daily.iloc[:history_idx]
         forecast = f.predict(history=history)
         return forecast.predictions["yhat"].to_numpy()[: len(test_df)]

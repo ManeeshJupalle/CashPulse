@@ -35,6 +35,7 @@ import shap
 from xgboost import XGBClassifier
 
 from cashpulse.exceptions import CashPulseError
+from cashpulse.features.balance_utils import combined_eod_balance
 from cashpulse.features.payday_detector import PaydayPattern
 from cashpulse.features.recurrence_detector import RecurringCharge
 from cashpulse.models.base import CashPulseModel, ModelLoadError
@@ -153,20 +154,10 @@ class OverdraftRiskPredictor(CashPulseModel):
         signed.index.name = "date"
         spend = (-signed).where(signed < 0, 0.0).astype("float64")
 
-        balance: pd.Series
-        if "balance" in df.columns and df["balance"].notna().any():
-            valid = df.dropna(subset=["balance"]).sort_values("date")
-            eod = (
-                valid.groupby(valid["date"].dt.normalize())["balance"]
-                .last()
-                .reindex(daily_index)
-                .ffill()
-                .bfill()
-            )
-            balance = eod
-        else:
+        balance = combined_eod_balance(df, daily_index)
+        if balance.isna().all():
             balance = signed.cumsum()
-        balance = balance.astype("float64")
+        balance = balance.ffill().bfill().astype("float64")
 
         rolling_spend_7d = spend.rolling(7, min_periods=1).sum()
         rolling_spend_14d = spend.rolling(14, min_periods=1).sum()
@@ -377,18 +368,10 @@ class OverdraftRiskPredictor(CashPulseModel):
             df.groupby("date")["amount"].sum().reindex(daily_index, fill_value=0.0)
         )
         spend = (-signed).where(signed < 0, 0.0).astype("float64")
-        if "balance" in df.columns and df["balance"].notna().any():
-            valid = df.dropna(subset=["balance"]).sort_values("date")
-            eod = (
-                valid.groupby(valid["date"].dt.normalize())["balance"]
-                .last()
-                .reindex(daily_index)
-                .ffill()
-                .bfill()
-            )
-            balance = eod
-        else:
+        balance = combined_eod_balance(df, daily_index)
+        if balance.isna().all():
             balance = signed.cumsum()
+        balance = balance.ffill().bfill().astype("float64")
         rolling_spend_7d = spend.rolling(7, min_periods=1).sum()
         rolling_spend_14d = spend.rolling(14, min_periods=1).sum()
         rolling_spend_30d = spend.rolling(30, min_periods=1).sum()

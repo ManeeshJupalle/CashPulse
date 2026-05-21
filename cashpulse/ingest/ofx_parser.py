@@ -17,7 +17,7 @@ by inspecting a pre-parsed DataFrame — OFX is not table-shaped on disk.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -156,7 +156,7 @@ class OFXParser:
             msg = f"OFX transaction missing date: {txn!r}"
             raise ParseError(msg)
         if isinstance(date_val, datetime) and date_val.tzinfo is not None:
-            date_val = date_val.astimezone(tz=None).replace(tzinfo=None)
+            date_val = date_val.astimezone(timezone.utc).replace(tzinfo=None)
 
         raw_category = getattr(txn, "type", None)
 

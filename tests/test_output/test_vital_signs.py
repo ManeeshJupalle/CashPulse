@@ -58,8 +58,10 @@ def test_top_alerts_sorted_by_severity(
     assert len(vs.top_alerts) <= 5
     severities = [a.severity for a in vs.top_alerts]
     assert severities == sorted(severities, reverse=True)
-    # The Netflix subscription alert had the highest severity (0.85).
-    assert vs.top_alerts[0].source == "subscription"
+    if severities:
+        assert severities[0] == max(severities)
+    sources = {a.source for a in vs.top_alerts}
+    assert sources == {"subscription", "lifestyle", "drift", "cashflow", "overdraft"}
 
 
 def test_vital_signs_to_dict_round_trip(

@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
 import pandas as pd
 
+from cashpulse.features.balance_utils import combined_eod_balance
+from cashpulse.features.recurrence_detector import RecurringCharge
 from cashpulse.models.forecaster.prophet_xgb import ForecastResult
 from cashpulse.models.runner import PredictResult
 
@@ -111,6 +114,7 @@ def compute_vital_signs(
     predict_result: PredictResult,
     daily: pd.DataFrame,
     transactions: pd.DataFrame | None = None,
+    recurring_charges: Sequence[RecurringCharge] | None = None,
 ) -> VitalSigns:
     """Build a :class:`VitalSigns` from a prediction result and feature frame.
 
@@ -131,7 +135,9 @@ def compute_vital_signs(
     burn_delta = _burn_rate(daily)
     savings_delta = _savings_rate(daily)
     runway_delta = _emergency_runway(daily, transactions)
-    sub_burden, sub_load = _subscription_load(daily, transactions, as_of)
+    sub_burden, sub_load = _subscription_load(
+        daily, transactions, as_of, recurring_charges=recurring_charges
+    )
     income_reg = _income_regularity(daily)
 
     overdraft_band = "unknown"
@@ -152,9 +158,7 @@ def compute_vital_signs(
         "emergency_runway_days": runway_delta,
     }
 
-    runway_value: float | None = runway_delta.value
-    if runway_value == 0.0 and runway_delta.baseline is None:
-        runway_value = None
+    runway_value = _sanitize_runway_days(runway_delta.value)
 
     return VitalSigns(
         as_of=as_of,
@@ -199,11 +203,12 @@ def _burn_rate(daily: pd.DataFrame) -> VitalSignDelta:
     current = float(
         daily["daily_spend"].tail(_CURRENT_LOOKBACK_DAYS).sum()
     )
-    baseline_window = daily["daily_spend"].tail(_BASELINE_LOOKBACK_DAYS)
-    if len(baseline_window) < _CURRENT_LOOKBACK_DAYS + 1:
+    if len(daily) < _CURRENT_LOOKBACK_DAYS + 1:
         return VitalSignDelta(value=current)
-    # Use the first 60 days of the 90-day window as the "before" baseline.
-    earlier = baseline_window.iloc[: _BASELINE_LOOKBACK_DAYS - _CURRENT_LOOKBACK_DAYS]
+    # Baseline: up to 60 days strictly before the trailing-30 current window.
+    earlier = daily["daily_spend"].iloc[: -_CURRENT_LOOKBACK_DAYS].tail(
+        _BASELINE_LOOKBACK_DAYS - _CURRENT_LOOKBACK_DAYS
+    )
     if earlier.empty:
         return VitalSignDelta(value=current)
     baseline_monthly = (
@@ -227,6 +232,14 @@ def _savings_rate(daily: pd.DataFrame) -> VitalSignDelta:
     return _build_delta(current, baseline, signed=True)
 
 
+def _sanitize_runway_days(value: float) -> float | None:
+    if not math.isfinite(value) or value <= 0:
+        return None
+    if value >= 1000:
+        return None
+    return value
+
+
 def _emergency_runway(
     daily: pd.DataFrame, transactions: pd.DataFrame | None
 ) -> VitalSignDelta:
@@ -234,9 +247,12 @@ def _emergency_runway(
     if daily.empty or col not in daily.columns:
         return VitalSignDelta(value=0.0)
     series = daily[col].dropna()
-    if series.empty or not math.isfinite(float(series.iloc[-1])):
+    if series.empty:
         return VitalSignDelta(value=0.0)
-    current = float(series.iloc[-1])
+    raw_current = float(series.iloc[-1])
+    current = _sanitize_runway_days(raw_current)
+    if current is None:
+        return VitalSignDelta(value=0.0)
     if len(series) < _CURRENT_LOOKBACK_DAYS + 1:
         return VitalSignDelta(value=current)
     baseline = float(series.iloc[-(_CURRENT_LOOKBACK_DAYS + 1)])
@@ -249,6 +265,8 @@ def _subscription_load(
     daily: pd.DataFrame,
     transactions: pd.DataFrame | None,
     as_of: date,
+    *,
+    recurring_charges: Sequence[RecurringCharge] | None = None,
 ) -> tuple[float, float]:
     """Return ``(burden_ratio, monthly_dollar_load)``.
 
@@ -277,6 +295,13 @@ def _subscription_load(
         outflows = recurring.loc[recurring["amount"] < 0, "amount"]
         if not outflows.empty:
             monthly = float(-outflows.sum())
+    if monthly == 0.0 and recurring_charges:
+        for charge in recurring_charges:
+            if charge.amount >= 0:
+                continue
+            per_cycle = abs(charge.amount)
+            if charge.period_days > 0:
+                monthly += per_cycle * (30.0 / charge.period_days)
     return ratio, monthly
 
 
@@ -328,16 +353,21 @@ def _latest_balance(
     if not daily.empty and "balance" in daily.columns:
         series = daily["balance"].dropna()
         if not series.empty:
-            return float(series.iloc[-1])
-    if (
-        transactions is not None
-        and not transactions.empty
-        and "balance" in transactions.columns
-    ):
-        df = transactions.dropna(subset=["balance"])
-        if not df.empty:
-            last = df.sort_values("date").iloc[-1]
-            return float(last["balance"])
+            val = float(series.iloc[-1])
+            if math.isfinite(val):
+                return val
+    if transactions is not None and not transactions.empty:
+        tx_dates = pd.to_datetime(transactions["date"]).dt.normalize()
+        end = (
+            pd.Timestamp(daily.index.max()).normalize()
+            if not daily.empty
+            else pd.Timestamp(tx_dates.max())
+        )
+        start = pd.Timestamp(tx_dates.min())
+        idx = pd.date_range(start, end, freq="D")
+        combined = combined_eod_balance(transactions, idx)
+        if not combined.empty and math.isfinite(float(combined.iloc[-1])):
+            return float(combined.iloc[-1])
     return None
 
 
@@ -380,6 +410,19 @@ def _collect_top_alerts(predict_result: PredictResult) -> list[TopAlert]:
                 message=(
                     f"Unusual cash-flow day on {anom.date.isoformat()} "
                     f"(score={anom.score:.2f})."
+                ),
+            )
+        )
+    overdraft = predict_result.overdraft
+    if overdraft is not None:
+        alerts.append(
+            TopAlert(
+                source="overdraft",
+                severity=float(overdraft.probability),
+                message=(
+                    f"Overdraft risk {overdraft.risk_band.upper()} "
+                    f"({overdraft.probability:.0%} in next "
+                    f"{overdraft.horizon_days} days)."
                 ),
             )
         )

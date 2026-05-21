@@ -179,6 +179,7 @@ def load_synthetic_from_disk(
         parquets = sorted(sub.glob("*.parquet"))
         if not parquets:
             continue
+        subdir_frames: list[pd.DataFrame] = []
         for path in parquets:
             try:
                 df = pd.read_parquet(path)
@@ -197,15 +198,18 @@ def load_synthetic_from_disk(
             slim["mapping_source"] = f"synthetic/{sub.name}"
             slim["source_label"] = slim["ground_truth_subcategory"]
             slim["normalized_merchant"] = ""
-            rows.append(slim)
-        if per_dataset_limit is not None and rows:
-            # Concat then truncate per source.
-            combined = pd.concat(rows[-len(parquets):], ignore_index=True)
-            if len(combined) > per_dataset_limit:
-                combined = combined.sample(
-                    n=per_dataset_limit, random_state=42
-                ).reset_index(drop=True)
-                rows = [*rows[: -len(parquets)], combined]
+            subdir_frames.append(slim)
+        if not subdir_frames:
+            continue
+        subdir_combined = pd.concat(subdir_frames, ignore_index=True)
+        if (
+            per_dataset_limit is not None
+            and len(subdir_combined) > per_dataset_limit
+        ):
+            subdir_combined = subdir_combined.sample(
+                n=per_dataset_limit, random_state=42
+            ).reset_index(drop=True)
+        rows.append(subdir_combined)
     if not rows:
         msg = f"No synthetic Parquet files found under {training_root}"
         raise CashPulseError(msg)

@@ -112,15 +112,17 @@ def parse_dates(series: pd.Series) -> pd.Series:
         ParseError: If no format parses every entry.
     """
     cleaned = series.astype("string").str.strip()
+    blank = cleaned == ""
     for fmt in US_DATE_FORMATS:
         parsed = pd.to_datetime(cleaned, format=fmt, errors="coerce")
-        if not parsed.isna().any():
+        if not parsed.loc[~blank].isna().any():
             return parsed
 
     # Final fallback: free-form parse -- slower, but catches mixed formats.
     parsed = pd.to_datetime(cleaned, errors="coerce")
-    if parsed.isna().any():
-        bad = cleaned[parsed.isna()].unique()[:3].tolist()
+    bad_mask = parsed.isna() & ~blank
+    if bad_mask.any():
+        bad = cleaned[bad_mask].unique()[:3].tolist()
         msg = f"Could not parse dates: examples {bad}"
         raise ParseError(msg)
     return parsed

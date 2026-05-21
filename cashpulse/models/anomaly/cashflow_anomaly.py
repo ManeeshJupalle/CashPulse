@@ -157,6 +157,8 @@ class CashFlowAnomalyDetector(CashPulseModel):
         transactions: pd.DataFrame,
         *,
         only_anomalies: bool = True,
+        as_of: date | None = None,
+        lookback_days: int = 90,
     ) -> list[CashFlowAnomaly]:
         """Return per-day :class:`CashFlowAnomaly` records.
 
@@ -165,10 +167,17 @@ class CashFlowAnomalyDetector(CashPulseModel):
             only_anomalies: When True, return only days flagged as
                 anomalous. When False, return every day (useful for
                 visualisation).
+            as_of: Only return anomalies on or after this date minus
+                ``lookback_days``. Defaults to the latest transaction date.
+            lookback_days: How far back from ``as_of`` to include.
         """
         scored = self.predict(transactions)
         if scored.empty:
             return []
+        if as_of is None:
+            as_of = pd.Timestamp(scored.index.max()).date()
+        window_start = pd.Timestamp(as_of) - pd.Timedelta(days=lookback_days)
+        scored = scored[scored.index >= window_start]
         rows = scored
         if only_anomalies:
             rows = rows[rows["is_anomaly"]]
@@ -200,21 +209,21 @@ class CashFlowAnomalyDetector(CashPulseModel):
         if missing:
             msg = f"transactions is missing columns: {sorted(missing)}"
             raise ValueError(msg)
-        df = transactions.copy()
+        df = transactions.copy().reset_index(drop=True)
         df["date"] = pd.to_datetime(df["date"]).dt.normalize()
         signed = df["amount"].astype("float64")
-        spend = np.where(signed < 0, -signed, 0.0)
-        income = np.where(signed > 0, signed, 0.0)
+        spend = signed.where(signed < 0, 0.0).abs()
+        income = signed.where(signed > 0, 0.0)
         category = df["category"] if "category" in df.columns else None
 
         rows: list[dict[str, object]] = []
         for d, group in df.groupby("date"):
-            indices = group.index
-            day_signed = signed.loc[indices]
-            day_spend = spend[indices.to_numpy()] if hasattr(indices, "to_numpy") else spend[indices]
-            day_income = income[indices.to_numpy()] if hasattr(indices, "to_numpy") else income[indices]
+            idx = group.index
+            day_signed = signed.loc[idx]
+            day_spend = spend.loc[idx]
+            day_income = income.loc[idx]
             cat_entropy = (
-                _shannon_entropy(category.loc[indices].dropna())
+                _shannon_entropy(category.loc[idx].dropna())
                 if category is not None
                 else 0.0
             )
@@ -222,7 +231,7 @@ class CashFlowAnomalyDetector(CashPulseModel):
                 {
                     "date": d,
                     "net_cashflow": float(day_signed.sum()),
-                    "transaction_count": int(len(group)),
+                    "transaction_count": len(group),
                     "max_single_spend": float(day_spend.max()) if len(day_spend) else 0.0,
                     "daily_spend": float(day_spend.sum()),
                     "daily_income": float(day_income.sum()),
