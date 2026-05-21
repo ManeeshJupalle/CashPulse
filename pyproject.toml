@@ -73,8 +73,8 @@ dev = [
 cashpulse = "cashpulse.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/cashpulse/cashpulse"
-Source = "https://github.com/cashpulse/cashpulse"
+Homepage = "https://github.com/ManeeshJupalle/CashPulse"
+Source = "https://github.com/ManeeshJupalle/CashPulse"
 
 [tool.setuptools.packages.find]
 where = ["."]

@@ -25,7 +25,7 @@ Feature-complete across all six build phases:
 | 5     | Output layer, dashboard, PDF, CLI polish | Done   |
 | 6     | Model training + evaluation + model card | Done   |
 
-**527 tests pass / `ruff check` + `mypy --strict` clean across both
+**533 tests pass / `ruff check` + `mypy --strict` clean across both
 `cashpulse/` and `tests/`.** Line coverage is 52 % overall; the Phase 6
 training-script package (`cashpulse/training/`) is intentionally
 exercised end-to-end via the integration test rather than via unit
@@ -148,7 +148,8 @@ deduplicated, unified transaction ledger.
   `BankParser.detect() -> float` for confidence scoring and
   `normalize() -> pd.DataFrame` for the unified schema.
 - **OFX / QFX parser** via `ofxparse`, handles both SGML and XML
-  variants.
+  variants. Timezone-aware timestamps are normalized to UTC before the
+  calendar date is taken (stable across machines).
 - **Encoding fallback chain** (`utf-8` -> `utf-8-sig` -> `cp1252` ->
   `latin-1`) to survive banks that mis-declare their export encoding.
 
@@ -166,9 +167,12 @@ UNIFIED_SCHEMA = {
 ```
 
 ### Deduplicator
-- Groups by `(date ± 1 day, abs(amount), description similarity > 0.85)`
-- **Detects transfer pairs** (a `-$500` in checking and a `+$500` in
-  savings on the same day are linked, not deduped).
+- Groups by `(date ± 1 day, abs(amount), description similarity > 0.85)`.
+  Rows with blank descriptions are never clustered together.
+- **Detects transfer pairs** (opposite amounts across accounts within the
+  date window). Both sides must look transfer-related (shared keywords
+  such as `transfer`, `zelle`, `card payment`) or have very similar
+  descriptions — coincidental same-amount payments are not linked.
 - Cross-account aware so combining checking + credit-card + savings
   works out of the box.
 
@@ -238,6 +242,13 @@ ready for model consumption.
 `amount_zscore` (z-score within category), and
 `time_since_last_same_merchant`.
 
+### Multi-account balance
+[`features/balance_utils.py`](cashpulse/features/balance_utils.py)
+builds a combined end-of-day balance: per-account last balance each day,
+forward-filled per account, then summed across accounts (or per-account
+cashflow integration when the bank omits balance). Used by rolling
+features, overdraft risk, and vital-signs forecast envelopes.
+
 ### Rolling-window features (per day)
 | Feature                              | Notes |
 |--------------------------------------|-------|
@@ -245,6 +256,7 @@ ready for model consumption.
 | `daily_spend`, `daily_income`        | Outflow / inflow magnitudes |
 | `rolling_spend_{7,14,30}d`           | Outflow sums |
 | `rolling_income_{7,14,30}d`          | Inflow sums |
+| `balance`                            | Combined EOD balance (NaN when unavailable) |
 | `rolling_balance_trend_{7,14,30}d`   | Linear-regression slope on EOD balance |
 | `spend_velocity`                     | First derivative of 7-day rolling spend |
 | `burn_rate_acceleration`             | Second derivative of cumulative spend |
@@ -291,7 +303,7 @@ Seven models behind a common `CashPulseModel` interface (`fit`,
 | LSTM-Transformer | [`forecaster/lstm_transformer.py`](cashpulse/models/forecaster/lstm_transformer.py) | Primary 30-day cash-flow forecaster (90-day lookback, MSE + pinball loss) |
 | Prophet + XGBoost | [`forecaster/prophet_xgb.py`](cashpulse/models/forecaster/prophet_xgb.py) | Fallback forecaster, OLS-stacked, residual-driven 80% intervals |
 | Spending drift | [`anomaly/spending_drift.py`](cashpulse/models/anomaly/spending_drift.py) | PyTorch MLP autoencoder, per-category 2σ reconstruction-error threshold |
-| Cash-flow anomaly | [`anomaly/cashflow_anomaly.py`](cashpulse/models/anomaly/cashflow_anomaly.py) | Isolation Forest on 6 daily features |
+| Cash-flow anomaly | [`anomaly/cashflow_anomaly.py`](cashpulse/models/anomaly/cashflow_anomaly.py) | Isolation Forest on 6 daily features; `detect(as_of=, lookback_days=)` scopes alerts to a recent window |
 | Subscription creep | [`anomaly/subscription_creep.py`](cashpulse/models/anomaly/subscription_creep.py) | Rule-based: 4 alert kinds — price increase, cumulative creep, new sub, zombie |
 | Lifestyle inflation | [`anomaly/lifestyle_inflation.py`](cashpulse/models/anomaly/lifestyle_inflation.py) | Income-elasticity-of-spending regression on discretionary categories |
 | Overdraft risk | [`anomaly/overdraft_risk.py`](cashpulse/models/anomaly/overdraft_risk.py) | XGBoost classifier + SHAP feature contributions |
@@ -313,7 +325,9 @@ Temporal Embedding (day_of_week, day_of_month, week_of_year, payday_proximity)
 Mean-pool -> [Point head | Quantile head]
 ```
 Combined MSE + pinball-quantile loss; 90-day lookback, configurable
-horizon. Falls back to Prophet+XGBoost when history is shorter than 150
+horizon. Persona training can normalize each lookback window independently;
+inference uses the same window-local normalization when that mode is
+active. Falls back to Prophet+XGBoost when history is shorter than 150
 days.
 
 ### Walk-forward validation
@@ -349,10 +363,12 @@ cashpulse predict       # loads + runs every available model
 ### Vital-signs aggregation
 [`output/vital_signs.py`](cashpulse/output/vital_signs.py) consumes the
 `PredictResult` + the daily feature frame and produces a single
-`VitalSigns` dataclass: burn rate, savings rate, subscription burden,
-emergency runway, income regularity, overdraft band, the 30-day
-forecast envelope, the projected cash-crunch date, and a severity-sorted
-top-5 alert list across every detector.
+`VitalSigns` dataclass: burn rate, savings rate, subscription burden
+(from `transaction_features.is_recurring` when available), emergency
+runway, income regularity, overdraft band, the 30-day forecast envelope
+(when balance history exists), the projected cash-crunch date, and a
+severity-sorted top-5 alert list across every detector (including
+overdraft).
 
 ### Terminal renderer
 [`output/report_generator.py`](cashpulse/output/report_generator.py)
@@ -362,7 +378,8 @@ fallback ASCII text mode shared with the PDF exporter.
 ### PDF export
 [`output/pdf_export.py`](cashpulse/output/pdf_export.py) produces a
 self-contained two-page PDF via matplotlib + reportlab:
-- Page 1: title, headline metrics table, forecast-envelope chart,
+- Page 1: title, headline metrics table, forecast chart (cumulative balance
+  only when daily balance exists; otherwise raw forecast target),
   top-alerts table, optional cash-crunch warning.
 - Page 2: privacy footer ("CashPulse runs entirely on your local
   machine; no network calls, no telemetry").
@@ -571,6 +588,7 @@ cashpulse/
     store.py                   # CategorizationStore
     runner.py                  # cashpulse categorize pipeline
   features/                    # Phase 3
+    balance_utils.py           # Multi-account combined EOD balance
     transaction_features.py    # Per-row features
     rolling_features.py        # Daily rolling windows
     recurrence_detector.py     # RecurringCharge mining
@@ -608,7 +626,8 @@ data/
   merchants/merchants.json     # 1,082 curated merchants
   sample/                      # 5 realistic sample bank exports
 
-tests/                         # pytest (527 tests; 52% overall, ~84% ex-training)
+tests/                         # pytest (533 tests; 52% overall, ~84% ex-training)
+  helpers.py                   # Shared test fixtures (stub classifier)
   test_parsers/                # CSV / OFX parser tests
   test_categorize/             # Categorization pipeline
   test_features/               # Feature engineering
@@ -696,7 +715,7 @@ cashpulse analyze --input data/sample/
 
 | Component               | Library                                |
 |-------------------------|----------------------------------------|
-| Data                    | pandas, polars, numpy                  |
+| Data                    | pandas, numpy                          |
 | Categorization          | sentence-transformers, scikit-learn, rapidfuzz |
 | Forecasting             | PyTorch (LSTM-Transformer), Prophet, XGBoost |
 | Anomaly detection       | PyTorch (autoencoder), scikit-learn (Isolation Forest), XGBoost |
